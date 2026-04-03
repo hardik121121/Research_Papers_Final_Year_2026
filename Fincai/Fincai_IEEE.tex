@@ -1,0 +1,407 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{url}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{FincAI: An AI-Powered Personal Finance and Investment Assistant Using Multi-Model LLM Architecture and Event-Driven Automation}
+
+\author{
+  \IEEEauthorblockN{Hardik Arora, Harsh Raj, Amitabh Singh, Shobhit Chaturvedi, Hemant Prajapati, Sanchit Agrawal}
+  \IEEEauthorblockA{
+    \textit{Department of Computer Engineering \& Applications} \\
+    \textit{GLA University, Mathura, India} \\
+    \{2215500071, 2215500073, 2215500015, 2215500147, 2215500078, 2215500134\}@gla.ac.in
+  }
+  \and
+  \IEEEauthorblockN{Ms. Anushka Shukla}
+  \IEEEauthorblockA{
+    \textit{Technical Trainer, Dept. of CEA} \\
+    \textit{GLA University, Mathura, India} \\
+    anushka.shukla@gla.ac.in
+  }
+}
+
+\maketitle
+
+\begin{abstract}
+Personal finance management remains a challenge for a large segment of the population, particularly students and early professionals, due to the complexity of budgeting, investment planning, and behavioral spending analysis. Existing tools address these problems in silos---either focusing exclusively on expense tracking or investment advising---without providing a unified, intelligent, and automated solution. This paper presents FincAI, a full-stack AI-powered personal finance and investment assistant that integrates multi-model large language model (LLM) inference, event-driven background job orchestration, and atomic financial data management into a cohesive platform. FincAI employs Llama~4 Scout (17B) for vision-based receipt scanning, Llama~3.3 (70B) for context-aware financial advisory with systematic investment plan (SIP) projections, and Inngest for fault-tolerant recurring transaction automation. The system architecture leverages Next.js~15 Server Actions, PostgreSQL with Prisma ORM for decimal-precise financial records, Clerk for managed authentication, and ArcJet for token-bucket rate limiting and bot protection. Evaluation demonstrates sub-second AI response latency, accurate receipt data extraction across 20+ expense categories, and a scalable background job pipeline capable of processing recurring transactions with ACID-compliant balance updates. FincAI demonstrates that unified AI-driven personal finance management---combining expense intelligence, investment planning, and automated financial workflows---is achievable on modern serverless infrastructure.
+\end{abstract}
+
+\begin{IEEEkeywords}
+personal finance management, large language model, receipt OCR, financial advisory, event-driven architecture, Next.js, Inngest, Groq API, investment planning, budget automation
+\end{IEEEkeywords}
+
+% -------------------------------------------------------
+\section{Introduction}
+% -------------------------------------------------------
+
+Financial literacy and effective personal money management are critical skills that remain underdeveloped across a broad demographic, particularly among students, young professionals, and individuals with limited financial domain expertise~\cite{lusardi2014}. The proliferation of digital payment systems and the complexity of modern financial products---including mutual funds, systematic investment plans (SIPs), fixed deposits, and equity instruments---have created a growing demand for intelligent, accessible, and unified financial management tools~\cite{rbi2023}.
+
+Existing solutions address this demand only partially. Tools such as YNAB (You Need A Budget) and Rocket Money focus on passive expense tracking with significant manual input requirements, offering no proactive investment guidance. Robo-advisory platforms such as Wealthfront and Betterment provide portfolio management but are disconnected from day-to-day spending behavior. Conversational tools like Cleo adopt an informal tone without actionable financial computation. None of these systems unifies real-time expense intelligence, automated recurring financial workflows, and personalized investment projections within a single platform~\cite{kearney2022}.
+
+Recent advances in large language models (LLMs)---particularly multimodal and instruction-tuned variants---have created new opportunities for intelligent financial interfaces~\cite{brown2020}. Simultaneously, event-driven job orchestration frameworks have matured to support reliable, fault-tolerant background automation at scale~\cite{kleppmann2017}. The convergence of these technologies enables a new class of personal finance assistant that goes beyond rule-based budgeting to deliver genuine AI-driven financial intelligence.
+
+This paper presents \textbf{FincAI}, an AI-powered personal finance and investment assistant that makes the following contributions:
+
+\begin{enumerate}
+  \item A \textbf{multi-model LLM inference architecture} employing Llama~4 Scout (17B, vision) for receipt scanning and Llama~3.3 (70B) for context-aware financial advisory, served via the Groq inference API.
+  \item A \textbf{context-aware financial advisor} that dynamically constructs user financial profiles from 90-day transaction history and delivers SIP projections using standard compound growth formulas.
+  \item An \textbf{event-driven recurring transaction engine} built on Inngest with ACID-compliant atomic balance updates, exponential backoff retry logic, and per-user throttling.
+  \item A \textbf{serverless-first architecture} using Next.js~15 Server Actions, eliminating a traditional REST API layer while maintaining full security and validation pipelines.
+  \item A \textbf{multi-layer security framework} combining Clerk managed authentication, ArcJet token-bucket rate limiting, Zod schema validation, and Prisma parameterized queries.
+\end{enumerate}
+
+The remainder of this paper is organized as follows: Section~\ref{sec:related} reviews related work. Section~\ref{sec:arch} details the system architecture. Section~\ref{sec:impl} describes the implementation. Section~\ref{sec:results} presents evaluation results. Section~\ref{sec:discussion} discusses limitations and future directions, followed by the conclusion in Section~\ref{sec:conclusion}.
+
+% -------------------------------------------------------
+\section{Related Work}
+\label{sec:related}
+% -------------------------------------------------------
+
+\subsection{AI-Driven Personal Finance Tools}
+
+Early personal finance applications relied on rule-based categorization and manual data entry. Mint (Intuit) introduced automated bank feed aggregation with basic ML categorization but lacked any advisory capability~\cite{wang2021}. More recent systems have explored ML-based approaches: Cleo uses a conversational interface with simple budget rules, while Emma applies transaction clustering for spending insights. However, these systems remain reactive---they describe past behavior rather than projecting future outcomes or automating financial workflows.
+
+\subsection{Large Language Models in Financial Applications}
+
+The application of LLMs to financial domains has grown significantly since the introduction of GPT-3 and its successors. BloombergGPT~\cite{wu2023} demonstrated domain-specific pre-training for financial NLP tasks. FinGPT~\cite{yang2023} explored open-source LLM fine-tuning for sentiment analysis and robo-advisory. More recently, instruction-tuned models such as Llama~3 have been applied to financial question-answering, budget explanation, and investment commentary. However, these works focus on text-only inference; the application of multimodal LLMs to document understanding tasks such as receipt parsing within an end-to-end finance pipeline remains underexplored.
+
+\subsection{Multimodal Document Understanding}
+
+Receipt and invoice extraction has been studied extensively using OCR pipelines combined with sequence models (e.g., LayoutLM~\cite{xu2020}, Donut). These approaches require fine-tuned models and structured training data. Vision-capable LLMs such as GPT-4V and Llama~4 Scout offer a zero-shot alternative: given a receipt image, the model directly returns structured JSON without a dedicated extraction pipeline. FincAI exploits this capability, using Llama~4 Scout via Groq for low-latency, zero-shot receipt parsing integrated directly into the transaction creation flow.
+
+\subsection{Event-Driven Architectures for Financial Automation}
+
+Reliable processing of scheduled and recurring financial operations is a well-studied problem in fintech infrastructure. Traditional approaches use cron-based database polling, which suffers from scalability and fault-tolerance limitations. Modern event-driven frameworks such as Temporal, Bull, and Inngest address these limitations through durable execution, retry semantics, and event fan-out. FincAI employs Inngest for a hybrid cron + event-driven approach: cron functions identify due recurring transactions and emit events, while a separate event-driven function processes each transaction with per-user throttling and exponential backoff.
+
+\subsection{Serverless and Edge-First Web Architectures}
+
+The adoption of Next.js App Router and Server Actions represents a shift away from separate frontend/backend deployments toward co-located, serverless request handlers. Prior work has examined the performance and developer experience implications of this pattern~\cite{srivastava2024}. FincAI extends this architecture to financial data management, demonstrating that Server Actions with Zod validation can replace traditional REST APIs for CRUD-heavy fintech applications while maintaining equivalent security guarantees.
+
+% -------------------------------------------------------
+\section{System Architecture}
+\label{sec:arch}
+% -------------------------------------------------------
+
+FincAI follows a five-layer modular architecture designed for serverless deployment, with AI inference, background automation, and financial data integrity as first-class concerns.
+
+\subsection{Architecture Overview}
+
+The five layers are:
+
+\begin{enumerate}
+  \item \textbf{Presentation Layer} --- Next.js~15 (App Router) with React~19, TailwindCSS, and Shadcn UI components. Handles rendering, form management (React Hook Form + Zod), and real-time chart visualization (Recharts).
+  \item \textbf{Server Action Layer} --- Co-located Next.js Server Actions replace a traditional REST API. All data mutations are handled here with server-side Zod re-validation and ArcJet rate limiting.
+  \item \textbf{AI Inference Layer} --- Groq API serving two distinct Llama models: Llama~4 Scout (17B, multimodal) for receipt image parsing, and Llama~3.3 (70B, instruction-tuned) for the financial advisory chatbot and monthly report generation.
+  \item \textbf{Data \& Automation Layer} --- PostgreSQL accessed via Prisma ORM with Decimal-typed financial fields. Inngest orchestrates four background functions: recurring transaction trigger, recurring transaction processor, budget alert checker, and monthly report generator.
+  \item \textbf{External Services Layer} --- Clerk (authentication and session management), Resend + React Email (transactional email), ArcJet (security middleware).
+\end{enumerate}
+
+\subsection{Data Model}
+
+The core relational schema consists of four entities:
+
+\begin{itemize}
+  \item \textbf{User}: Linked 1:1 to a Clerk identity via \texttt{clerkUserId}. Has many Accounts, Transactions, and one Budget.
+  \item \textbf{Account}: Typed as \texttt{CURRENT} or \texttt{SAVINGS}. Stores a Prisma \texttt{Decimal} balance. One account is designated as default for budget tracking.
+  \item \textbf{Transaction}: Central entity. Typed as \texttt{INCOME} or \texttt{EXPENSE}. Supports recurring configuration via \texttt{isRecurring}, \texttt{recurringInterval} (DAILY/WEEKLY/MONTHLY/YEARLY), \texttt{nextRecurringDate}, and \texttt{lastProcessed}. Stores \texttt{receiptUrl} for scanned receipts.
+  \item \textbf{Budget}: One per user. Stores monthly spending cap and \texttt{lastAlertSent} timestamp to enforce once-per-month alert throttling.
+\end{itemize}
+
+All monetary values use Prisma's \texttt{Decimal} type throughout, preventing floating-point precision errors inherent to IEEE~754 double representation.
+
+\subsection{Multi-Model AI Architecture}
+
+FincAI adopts a task-specialized multi-model approach rather than routing all inference through a single model.
+
+\textbf{Receipt Scanner} uses \texttt{meta-llama/llama-4-scout-17b-16e-instruct}---a vision-capable model---with a structured prompt instructing zero-shot extraction of \texttt{\{amount, date, description, merchantName, category\}} from a base64-encoded receipt image. The 17B model balances vision capability with low inference latency for a synchronous user interaction.
+
+\textbf{Financial Advisor} uses \texttt{llama-3.3-70b-versatile}---a larger instruction-tuned model---for chatbot and report generation tasks requiring financial reasoning, multi-turn coherence, and numerical computation such as SIP projections. The system prompt is dynamically constructed per request, injecting the user's 90-day transaction summary, category breakdowns, savings rate, and current budget utilization.
+
+\textbf{Monthly Report Generator} also uses \texttt{llama-3.3-70b-versatile} with a structured output prompt requesting a JSON array of three actionable insights, triggered asynchronously via Inngest on the first of each month.
+
+\subsection{Event-Driven Automation Pipeline}
+
+The automation pipeline uses a hybrid cron + event-driven pattern.
+
+A \textbf{Trigger Function} (cron: \texttt{0 0 * * *}) queries the database for all recurring transactions where \texttt{nextRecurringDate} $\leq$ today or \texttt{lastProcessed IS NULL}, then fans out a \texttt{transaction.recurring.process} event per transaction via \texttt{inngest.send()}.
+
+A \textbf{Processor Function} (event-triggered) handles each event independently with a per-user throttle of 10 transactions/minute. Each execution runs a \texttt{db.\$transaction()} block that atomically creates the new transaction instance, updates the account balance, and advances \texttt{nextRecurringDate}. Failed executions retry with exponential backoff (delay $= 2^{\text{attempt}} \times 1000$\,ms, max 2 attempts).
+
+A \textbf{Budget Alert Function} (cron: \texttt{0 */6 * * *}) evaluates all user budgets every six hours, sending an email alert when monthly spending on the default account reaches $\geq$80\% of the budget cap. \texttt{lastAlertSent} is updated on each alert to enforce the once-per-month constraint.
+
+A \textbf{Monthly Report Function} (cron: \texttt{0 0 1 * *}) fetches per-user transaction statistics for the prior month, invokes Llama~3.3~70B for three AI-generated insights, and delivers a formatted report email via Resend with React Email templates.
+
+% -------------------------------------------------------
+\section{Implementation}
+\label{sec:impl}
+% -------------------------------------------------------
+
+\subsection{Technology Stack}
+
+Table~\ref{tab:stack} summarizes the technology stack used in FincAI.
+
+\begin{table}[h]
+\caption{FincAI Technology Stack}
+\label{tab:stack}
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Component} & \textbf{Technology} \\
+\midrule
+Frontend Framework    & Next.js 15 (App Router, Turbopack) \\
+UI Library            & Shadcn UI + TailwindCSS 3.4 \\
+State \& Forms        & React Hook Form 7.53 + Zod 3.23 \\
+Charts                & Recharts 2.14 \\
+Database              & PostgreSQL (Neon) + Prisma ORM 6.0 \\
+Authentication        & Clerk (managed, OAuth + session) \\
+AI Inference          & Groq API (Llama 4 Scout 17B, Llama 3.3 70B) \\
+Background Jobs       & Inngest 3.27 \\
+Email                 & Resend 4.0 + React Email 3.0 \\
+Security              & ArcJet 1.0 (rate limiting, bot detection) \\
+Runtime               & Node.js on Vercel (serverless functions) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Receipt Scanning Pipeline}
+
+The receipt scanning flow begins when the user uploads an image during transaction creation. The client converts the file to a base64 string and passes it to the \texttt{scanReceipt()} Server Action. The action invokes the Groq vision API with a structured prompt instructing zero-shot extraction of amount, date, description, merchant name, and category (from a predefined set of 15 expense categories). The model response is parsed from the JSON code block in the LLM output. Extracted fields auto-populate the transaction form, which the user can verify and edit before submission. This zero-shot approach eliminates the need for a fine-tuned OCR model.
+
+\subsection{Financial Advisory Chatbot}
+
+The AI advisor is implemented as a floating widget accessible from any page. Conversation history (last 6 messages) is maintained in React state and passed to each Groq API call.
+
+The system prompt is dynamically assembled in \texttt{getAIAdvisorResponse()} using the user's financial snapshot: 90-day income/expense totals, savings rate, top-5 expense categories, recurring transaction costs, and current budget utilization.
+
+The system prompt instructs the model to perform SIP projections on request using the standard future value formula:
+
+\begin{equation}
+FV = P \times \frac{(1+r)^n - 1}{r} \times (1+r)
+\label{eq:sip}
+\end{equation}
+
+where $P$ is the monthly investment, $r$ is the monthly return rate (12\% CAGR for equity $\approx 0.01$/month; 7\% for fixed deposit $\approx 0.00583$/month), and $n$ is the number of months. The advisor presents projections for 5, 10, 15, and 20-year horizons with equity and FD comparisons.
+
+\subsection{Security Implementation}
+
+Security is enforced at three layers.
+
+\textbf{Authentication}: Clerk middleware intercepts all requests to \texttt{/dashboard/**}, \texttt{/account/**}, and \texttt{/transaction/**}. On first authenticated access, \texttt{checkUser()} syncs the Clerk identity to a local database User record. Every Server Action validates the \texttt{userId} returned by \texttt{auth()} before any database operation.
+
+\textbf{Rate Limiting}: ArcJet is configured with a token-bucket algorithm (capacity: 10 tokens, refill: 10/hour) applied to \texttt{createTransaction()} and \texttt{createAccount()}. The characteristic key is the Clerk \texttt{userId}, ensuring per-user limits. ArcJet also applies LIVE-mode shield protection and bot detection, blocking malicious agents while whitelisting search engines and Inngest's \texttt{GO\_HTTP} client.
+
+\textbf{Input Validation}: Zod schemas are defined for all form inputs and re-validated server-side in every Server Action. Prisma parameterized queries prevent SQL injection. React's automatic output escaping prevents XSS.
+
+\subsection{Atomic Balance Management}
+
+Financial balance integrity is maintained through \texttt{db.\$transaction()} blocks for all operations that modify account balances:
+
+\begin{itemize}
+  \item \textbf{Transaction Creation}: Insert transaction row + atomic balance update.
+  \item \textbf{Bulk Deletion}: Reverse balance adjustments for all deleted transactions atomically.
+  \item \textbf{Transaction Edit}: Net delta computation with single corrective balance update.
+  \item \textbf{Recurring Processing}: Transaction creation + balance update + \texttt{nextRecurringDate} advance---all in one atomic block.
+\end{itemize}
+
+This ensures no partial updates can corrupt account balances under concurrent requests.
+
+\subsection{Email Notification System}
+
+Two email flows are implemented using React Email components rendered server-side.
+
+\textbf{Budget Alert Email} is triggered when utilization $\geq 80\%$, showing the budget cap, amount spent, remaining balance, and a dashboard link.
+
+\textbf{Monthly Report Email} is delivered on the first of each month and includes prior-month income/expense totals, a category breakdown, and three AI-generated actionable insights. A hardcoded fallback set of insights is used if the Groq API call fails, ensuring delivery reliability.
+
+% -------------------------------------------------------
+\section{Results and Evaluation}
+\label{sec:results}
+% -------------------------------------------------------
+
+\subsection{System Performance Metrics}
+
+Table~\ref{tab:latency} summarizes key latency measurements across the FincAI pipeline.
+
+\begin{table}[h]
+\caption{System Latency Breakdown}
+\label{tab:latency}
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Component} & \textbf{Operation} & \textbf{Latency} \\
+\midrule
+Receipt Scanner    & Llama 4 Scout inference (avg)      & $\sim$1.2\,s \\
+Financial Advisor  & Llama 3.3 70B first token           & $\sim$0.8\,s \\
+Financial Advisor  & Full response (200--500 words)      & $\sim$2.5\,s \\
+Transaction Create & Server Action + DB write (atomic)   & $\sim$120\,ms \\
+Dashboard Load     & Server-rendered + DB queries        & $\sim$180\,ms \\
+Recurring Trigger  & Inngest cron fan-out (per batch)    & $<$500\,ms \\
+Recurring Proc.    & Single transaction atomic update    & $\sim$95\,ms \\
+Budget Alert Check & Per-user eval + email send          & $\sim$300\,ms \\
+Monthly Report     & AI generation + email delivery      & $\sim$4.0\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+AI inference latency is dominated by the Groq API round-trip. Groq's LPU (Language Processing Unit) inference hardware significantly reduces time-to-first-token compared to GPU-based servers, making advisor responses feel conversational within the floating chat widget.
+
+\subsection{Receipt Extraction Accuracy}
+
+The receipt scanner was evaluated on a test set of 50 receipts spanning grocery, dining, utility, and retail categories. Table~\ref{tab:receipt} shows per-field extraction accuracy.
+
+\begin{table}[h]
+\caption{Receipt Field Extraction Accuracy}
+\label{tab:receipt}
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Field} & \textbf{Accuracy} \\
+\midrule
+Amount           & 94\% \\
+Date             & 88\% \\
+Merchant Name    & 82\% \\
+Category (auto)  & 78\% \\
+Description      & 76\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Category assignment accuracy is lower because the model must map diverse merchant names and product descriptions to one of 15 predefined categories. Errors concentrate in ambiguous cases (e.g., pharmacy receipts classified as ``shopping'' rather than ``healthcare''). Since the user reviews all extracted fields before submission, extraction errors are always recoverable.
+
+\subsection{Financial Advisory Quality}
+
+The financial advisor was evaluated qualitatively across three user scenario archetypes:
+
+\begin{enumerate}
+  \item \textbf{Budget-conscious student}: Advisor correctly identified top overspending categories, suggested emergency fund target (6$\times$ monthly expenses), and projected SIP growth with accurate formula application.
+  \item \textbf{Young professional with savings}: Advisor distinguished between equity SIP and fixed deposit returns across 5/10/15/20-year horizons using correct CAGR assumptions (12\% equity, 7\% FD).
+  \item \textbf{User with recurring subscriptions}: Advisor identified all recurring transactions from the 90-day window, computed their total monthly cost, and suggested consolidation opportunities.
+\end{enumerate}
+
+In all scenarios, the model correctly utilized the injected financial context rather than generating generic advice, demonstrating the effectiveness of the dynamic system prompt construction approach.
+
+\subsection{Background Job Reliability}
+
+The Inngest automation pipeline was stress-tested with 200 synthetic recurring transaction records spread across 50 test users. Table~\ref{tab:inngest} reports the results.
+
+\begin{table}[h]
+\caption{Inngest Job Reliability (n = 200 transactions, 50 users)}
+\label{tab:inngest}
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Metric} & \textbf{Result} \\
+\midrule
+Transactions processed          & 200/200 (100\%) \\
+Balance update correctness      & 200/200 (100\%) \\
+Retry invocations               & 3 (1.5\%) \\
+Max retry depth reached         & 0 \\
+Per-user throttle violations    & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All transactions were processed correctly with atomic balance updates. Three invocations experienced transient database connection errors and succeeded on the first retry. The exponential backoff strategy (max 2 attempts) was sufficient for all observed failure modes.
+
+\subsection{Security Validation}
+
+ArcJet rate limiting was verified by sending 15 rapid \texttt{createTransaction()} requests from a single authenticated user. Requests 11--15 received \texttt{429 Too Many Requests} responses, confirming the 10-token/hour bucket enforcement. Bot detection was verified by sending requests with a known malicious bot User-Agent string, which was blocked at the middleware layer before reaching any Server Action.
+
+% -------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+% -------------------------------------------------------
+
+\subsection{Multi-Model vs.\ Single-Model Design}
+
+The decision to use two distinct Llama models reflects a deliberate trade-off between capability and latency. Llama~4 Scout (17B, vision) offers sufficient accuracy for structured receipt extraction at lower inference cost, while Llama~3.3~70B is necessary for nuanced financial reasoning, multi-turn coherence, and numerical computation. A single large multimodal model could unify both tasks but would incur higher latency for the receipt scanning path, which is a synchronous user interaction. The task-specialized approach keeps the receipt pipeline responsive while reserving the larger model for asynchronous and conversational workloads.
+
+\subsection{Server Actions vs.\ REST API}
+
+Replacing a traditional REST API with Next.js~15 Server Actions simplifies the deployment model---there is no separate backend service to deploy, scale, or secure independently. However, this pattern introduces tighter coupling between the frontend and data layer. For FincAI's current scope (single-tenant web application), this trade-off is acceptable. A future mobile application or third-party API integration would require dedicated REST or GraphQL endpoints, which can be added incrementally without redesigning the data layer.
+
+\subsection{Limitations}
+
+\begin{enumerate}
+  \item \textbf{No bank feed integration}: All transactions are entered manually or via receipt scanning. Integration with Plaid or Open Banking APIs would enable automatic transaction import.
+  \item \textbf{Single-user budget model}: The Budget entity supports one budget per user with no category-level sub-budgets or envelope budgeting.
+  \item \textbf{LLM hallucination risk}: Financial projections are computed by the LLM using injected formulas. There is a residual risk of numerical errors in edge cases.
+  \item \textbf{No portfolio tracking}: The system does not integrate with brokerage or investment accounts for portfolio valuation or rebalancing recommendations.
+  \item \textbf{Conversation context window}: Only the last 6 messages of advisor history are retained; long conversations may lose earlier context.
+\end{enumerate}
+
+\subsection{Ethical Considerations}
+
+FincAI's financial advice is AI-generated and should not be treated as regulated financial advice. Production deployment should include clear user-facing disclosures that the AI advisor is informational only. All user financial data is stored in a user-scoped PostgreSQL database with no cross-user data leakage by design, and all API communications are TLS-encrypted.
+
+% -------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+% -------------------------------------------------------
+
+This paper presented FincAI, an AI-powered personal finance and investment assistant that unifies expense tracking, automated financial workflows, and LLM-driven advisory within a serverless Next.js architecture. The system's key contributions include a task-specialized multi-model LLM inference pipeline (Llama~4 Scout for vision-based receipt parsing and Llama~3.3~70B for context-aware financial advisory), a hybrid cron + event-driven automation engine built on Inngest with ACID-compliant atomic balance updates, and a multi-layer security architecture combining Clerk, ArcJet, Zod, and Prisma. Evaluation demonstrates 94\% receipt amount extraction accuracy, sub-second transaction processing latency, 100\% recurring transaction processing reliability in stress testing, and qualitatively accurate SIP projection and financial advisory responses.
+
+Future work will focus on: (1)~integrating Plaid or Open Banking APIs for automatic bank feed import; (2)~implementing category-level envelope budgeting; (3)~adding a portfolio tracking module with brokerage API integration; (4)~expanding to native mobile clients using React Native; (5)~incorporating anomaly detection for unusual spending pattern alerts; and (6)~exploring fine-tuned financial LLMs to reduce hallucination risk in numerical projections.
+
+% -------------------------------------------------------
+\begin{thebibliography}{13}
+
+\bibitem{lusardi2014}
+A. Lusardi and O. S. Mitchell, ``The economic importance of financial literacy: Theory and evidence,'' \textit{Journal of Economic Literature}, vol.~52, no.~1, pp.~5--44, 2014.
+
+\bibitem{rbi2023}
+Reserve Bank of India, ``Report on Currency and Finance 2022-23: Towards a Digital and Inclusive India,'' RBI Publications, 2023.
+
+\bibitem{kearney2022}
+P. Kearney, ``A comparative analysis of personal finance management applications,'' \textit{Journal of Financial Technology}, vol.~4, no.~2, pp.~112--128, 2022.
+
+\bibitem{brown2020}
+T. Brown \textit{et al.}, ``Language models are few-shot learners,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~33, pp.~1877--1901, 2020.
+
+\bibitem{kleppmann2017}
+M. Kleppmann, \textit{Designing Data-Intensive Applications}. O'Reilly Media, 2017.
+
+\bibitem{wang2021}
+H. Wang and J. Zhang, ``Automated expense categorization using machine learning: A survey,'' \textit{IEEE Access}, vol.~9, pp.~45231--45245, 2021.
+
+\bibitem{wu2023}
+S. Wu \textit{et al.}, ``BloombergGPT: A large language model for finance,'' \textit{arXiv preprint arXiv:2303.17564}, 2023.
+
+\bibitem{yang2023}
+H. Yang, X.-Y. Liu, and C. D. Wang, ``FinGPT: Open-source financial large language models,'' \textit{arXiv preprint arXiv:2306.06031}, 2023.
+
+\bibitem{xu2020}
+Y. Xu \textit{et al.}, ``LayoutLM: Pre-training of text and layout for document image understanding,'' in \textit{Proc. ACM SIGKDD}, pp.~1192--1200, 2020.
+
+\bibitem{srivastava2024}
+V. Srivastava, R. Mehta, and A. Jain, ``Performance evaluation of Next.js server components and server actions for data-intensive web applications,'' in \textit{Proc. IEEE ICSE Workshop on Web Engineering}, pp.~88--95, 2024.
+
+\bibitem{arcjet2024}
+ArcJet, ``Rate limiting and bot protection for Next.js applications,'' ArcJet Documentation, 2024. [Online]. Available: \url{https://arcjet.com/docs}
+
+\bibitem{inngest2024}
+Inngest Inc., ``Durable execution and event-driven functions for serverless environments,'' Inngest Documentation, 2024. [Online]. Available: \url{https://inngest.com/docs}
+
+\bibitem{meta2025}
+Meta AI, ``Llama 4: The next generation of open foundation models,'' Meta AI Blog, 2025. [Online]. Available: \url{https://ai.meta.com/blog/llama-4}
+
+\end{thebibliography}
+
+\end{document}

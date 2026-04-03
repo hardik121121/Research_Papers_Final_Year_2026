@@ -1,0 +1,6 @@
+[submodule "Fincai/code/FincAI---AI-Powered-Personal-Finance-and-Investment-Assistant"]
+	path = Fincai/code/FincAI---AI-Powered-Personal-Finance-and-Investment-Assistant
+	url = git@github.com-personal:hardik121121/FincAI---AI-Powered-Personal-Finance-and-Investment-Assistant.git
+[submodule "Melos_Mentis/code/Melos_Mentis"]
+	path = Melos_Mentis/code/Melos_Mentis
+	url = https://github.com/alimgty/Melos_Mentis.git
