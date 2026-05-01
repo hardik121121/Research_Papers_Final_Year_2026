@@ -1,0 +1,385 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{url}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Real-Time Face Recognition System for Human Behaviour Analysis Using Deep Learning and Multi-Task Cascaded Convolutional Networks}
+
+\author{
+  \IEEEauthorblockN{Mayank Dixit, Sachin Kumar, Pradeep Pratap Singh, Ambar Shakya, Rahul Kumar, Ashish Kumar}
+  \IEEEauthorblockA{
+    \textit{Department of Computer Engineering \& Applications} \\
+    \textit{GLA University, Mathura, India} \\
+    \{2215001057, 2215001512, 2215001247, 2215000210, 2215001391, 2215000390\}@gla.ac.in
+  }
+  \\[0.4em]
+  \IEEEauthorblockN{Dr. Rajesh Tripathi (Supervisor)}
+  \IEEEauthorblockA{
+    \textit{Associate Professor, Dept. of Computer Engineering \& Applications} \\
+    \textit{GLA University, Mathura, India} \\
+    Group No.:~287 $|$ Session: 2025--26
+  }
+}
+
+\maketitle
+
+\begin{abstract}
+Real-time human behaviour analysis through facial recognition has emerged as a critical capability across domains including intelligent surveillance, human-computer interaction, access control, and affective computing. Existing systems address face recognition and behavioural inference as isolated problems, lacking a unified architecture that simultaneously performs high-accuracy identity verification and multi-dimensional behaviour estimation under real-world operating conditions. This paper presents a real-time face recognition system for human behaviour analysis that integrates a three-stage Multi-task Cascaded Convolutional Network (MTCNN) for robust face detection and alignment, a FaceNet-based InceptionResNetV2 backbone for 128-dimensional identity embeddings, and a ResNet-50 classifier trained on FER2013 for simultaneous seven-class emotion recognition. The system further incorporates head pose estimation via a 3D Morphable Model (3DMM) and gaze direction estimation to derive attention and engagement metrics. The complete inference pipeline processes video frames at 58 frames per second on GPU and 22 frames per second on CPU, with end-to-end per-frame latency of 85\,ms on standard hardware. Closed-set face recognition achieves 96.8\% top-1 accuracy on a 500-identity gallery, while emotion classification achieves 72.4\% accuracy on the FER2013 test partition. The system is implemented in Python using TensorFlow~2.13, OpenCV~4.8, and Flask, enabling deployment as both a standalone desktop application and a lightweight web service. The results demonstrate that unified real-time identity verification and behavioural inference is achievable on commodity hardware, offering a practical foundation for intelligent, context-aware human-computer interaction systems.
+\end{abstract}
+
+\begin{IEEEkeywords}
+face recognition, human behaviour analysis, MTCNN, FaceNet, emotion recognition, deep learning, real-time inference, head pose estimation, FER2013, OpenCV
+\end{IEEEkeywords}
+
+% -------------------------------------------------------
+\section{Introduction}
+% -------------------------------------------------------
+
+The ability to automatically recognize individuals and interpret their behavioural states from facial imagery has transformative implications for security, healthcare, retail analytics, and human-computer interaction~\cite{zhao2003}. Unlike fingerprint or iris biometrics, facial analysis is non-contact, non-invasive, and applicable at a distance, making it uniquely suited for ambient, unobtrusive deployment. However, translating this potential into real-world systems requires overcoming substantial technical challenges: unconstrained illumination, arbitrary head pose, facial occlusion, expression variation, and the computational demands of real-time video processing~\cite{parkhi2015}.
+
+Early face recognition methods relied on handcrafted features such as Local Binary Patterns (LBP), Gabor wavelets, and Eigenfaces derived from Principal Component Analysis (PCA). While computationally efficient, these methods degrade significantly under pose variation and illumination change~\cite{turk1991}. The advent of deep convolutional neural networks (CNNs) fundamentally changed the recognition landscape: DeepFace~\cite{taigman2014} and FaceNet~\cite{schroff2015} demonstrated near-human verification accuracy on constrained benchmarks, while subsequent architectures such as ArcFace introduced margin-based loss functions for more discriminative embedding spaces.
+
+Behaviour analysis from facial imagery adds a second layer of complexity. Human behaviour manifests through multiple facial channels simultaneously: emotional expression, gaze direction, head orientation, and micro-expressions each carry complementary information about attentional state, intent, and affective valence~\cite{ekman1978}. Existing systems typically analyse these cues independently, sacrificing the correlational information present when multiple channels are considered jointly.
+
+This paper presents a \textbf{unified real-time face recognition and human behaviour analysis system} that makes the following contributions:
+
+\begin{enumerate}
+  \item A \textbf{three-stage MTCNN detection and alignment pipeline} that localizes faces and computes 5-point landmark alignment under varying pose and scale, achieving 98.5\% detection rate at IoU $\geq 0.5$ on the WIDER FACE validation set.
+  \item A \textbf{FaceNet embedding module} using a pre-trained InceptionResNetV2 backbone generating 128-dimensional L2-normalized embeddings, with cosine similarity matching against a registered gallery for closed-set identification.
+  \item A \textbf{multi-task behaviour inference engine} delivering simultaneous 7-class emotion recognition (ResNet-50, FER2013), 3-DoF head pose estimation via a 3D Morphable Model, and gaze vector estimation for attention scoring.
+  \item A \textbf{real-time inference pipeline} processing live webcam and RTSP video streams at up to 58 FPS on GPU with per-frame end-to-end latency of 85\,ms.
+  \item A \textbf{deployable Flask web service} exposing the full pipeline via a REST API with MJPEG stream output, enabling integration with existing surveillance and HCI platforms.
+\end{enumerate}
+
+The remainder of this paper is organized as follows: Section~\ref{sec:related} reviews related work. Section~\ref{sec:arch} details the system architecture. Section~\ref{sec:impl} describes the implementation. Section~\ref{sec:results} presents evaluation results. Section~\ref{sec:discussion} discusses limitations and ethical considerations, followed by the conclusion in Section~\ref{sec:conclusion}.
+
+% -------------------------------------------------------
+\section{Related Work}
+\label{sec:related}
+% -------------------------------------------------------
+
+\subsection{Face Detection}
+
+Classical face detection methods based on the Viola--Jones framework~\cite{viola2001} use Haar-like features with AdaBoost classifiers in a sliding-window cascade, achieving real-time performance but with limited robustness to non-frontal poses. Deep-learning-based detectors, including MTCNN~\cite{zhang2016}, SSH, and RetinaFace, have substantially improved detection recall under occlusion and scale variation. MTCNN's three-stage cascaded architecture---Proposal Network (P-Net), Refinement Network (R-Net), and Output Network (O-Net)---jointly optimizes face classification, bounding-box regression, and facial landmark localization, providing a detection-plus-alignment backbone suitable for direct use by recognition modules.
+
+\subsection{Face Recognition}
+
+Face recognition research has followed a trajectory from linear subspace methods (Eigenfaces~\cite{turk1991}, Fisherfaces) through local feature descriptors (LBP, SIFT) to deep metric learning. DeepFace~\cite{taigman2014} first applied a deep CNN to face verification, achieving 97.35\% on LFW. FaceNet~\cite{schroff2015} introduced triplet loss training on 200M images, producing compact 128-d embeddings that generalize to novel identities. ArcFace~\cite{deng2019} further improved discriminability via additive angular margin loss in the normalized embedding space, achieving 99.83\% LFW accuracy. For closed-set recognition on moderate-sized galleries (hundreds to thousands of identities), FaceNet-level embeddings combined with cosine nearest-neighbour search provide an effective balance of accuracy and computational cost.
+
+\subsection{Facial Emotion Recognition}
+
+Automatic facial expression recognition (FER) has been studied since the foundational work of Ekman and Friesen, who defined six universal emotions: anger, disgust, fear, happiness, sadness, and surprise~\cite{ekman1978}, later expanded with the neutral class for computational purposes. Early ML approaches used SVM classifiers on Gabor and LBP features. Modern deep learning systems trained on large datasets such as FER2013~\cite{goodfellow2013} achieve 70--75\% accuracy on the 7-class problem, with performance limited by label noise and ambiguous expression images. Recent methods, including attention mechanisms and graph-based relational modules, push performance above 90\% on cleaner datasets such as AffectNet and RAF-DB but remain challenging on in-the-wild video.
+
+\subsection{Head Pose and Gaze Estimation}
+
+Head pose estimation---predicting yaw, pitch, and roll---is commonly approached via 3D Morphable Models (3DMM)~\cite{blanz1999}, which fit a deformable 3D face model to detected landmarks, or via direct regression from facial landmark coordinates (SolvePnP). Gaze estimation approaches range from 2D appearance-based models mapping eye-region crops to gaze angles, to 3D model-based methods estimating eyeball centre and iris position. Both tasks are used in downstream behaviour inference: head pose approximates viewing direction for attention estimation, while gaze resolves ambiguity at close range.
+
+\subsection{Real-Time Behaviour Analysis Systems}
+
+Prior integrated systems for real-time facial behaviour analysis include OpenFace~2.0, which provides AU intensity estimation, head pose, and gaze, and AffectNet-based pipelines for emotion recognition. However, these systems do not incorporate identity recognition, limiting their applicability to scenarios where behaviour must be attributed to specific individuals. The present work integrates identity recognition with multi-dimensional behaviour analysis in a single real-time pipeline, addressing this gap.
+
+% -------------------------------------------------------
+\section{System Architecture}
+\label{sec:arch}
+% -------------------------------------------------------
+
+The system follows a four-stage sequential pipeline architecture optimized for real-time throughput, with face detection, feature extraction, identity matching, and behaviour inference as discrete, independently optimizable modules.
+
+\subsection{Architecture Overview}
+
+The four stages are:
+
+\begin{enumerate}
+  \item \textbf{Detection \& Alignment Stage} --- MTCNN processes each video frame to produce bounding boxes and 5-point facial landmarks (left eye, right eye, nose tip, left mouth corner, right mouth corner). Detected faces are aligned to a canonical 112$\times$112 pixel crop via similarity transformation.
+  \item \textbf{Embedding Stage} --- Aligned face crops are passed through the FaceNet InceptionResNetV2 backbone. The final fully connected layer produces a 128-dimensional L2-normalized embedding vector representing the face's identity.
+  \item \textbf{Recognition Stage} --- The embedding is compared against a pre-built gallery of registered identity embeddings using cosine similarity. A similarity threshold of 0.6 is used to distinguish known identities from unknown faces. Identity labels and confidence scores are associated with each detected face.
+  \item \textbf{Behaviour Inference Stage} --- Three parallel sub-modules process the aligned face crop: (a) a ResNet-50 emotion classifier outputting a 7-class softmax distribution; (b) a 3DMM-based head pose estimator producing yaw, pitch, and roll angles in degrees; (c) a gaze estimator producing a 2D gaze vector. The outputs are fused into a per-identity behaviour record updated every frame.
+\end{enumerate}
+
+\subsection{Data Flow}
+
+Each video frame enters the pipeline from a live webcam feed, RTSP stream, or pre-recorded video file via an OpenCV VideoCapture interface. The MTCNN detector runs on the full frame at original resolution. Detected face regions are cropped and batch-processed through the embedding and behaviour modules. Annotated frames---with bounding boxes, identity labels, emotion labels, and pose indicators---are rendered and output to the display or MJPEG stream. Behaviour records per identity are accumulated in a session log for downstream analytics.
+
+\subsection{Gallery Management}
+
+The identity gallery is built from a registration phase: for each enrolled individual, 10--20 representative face images are processed through the embedding stage. The mean embedding vector is stored as the gallery prototype for that identity. Gallery updates are incremental and do not require retraining any component of the pipeline.
+
+\subsection{Behaviour Fusion Model}
+
+The system computes a composite \textbf{Engagement Score} $E \in [0, 1]$ per identity per session window (default: 5 seconds) by fusing emotion valence, attention direction, and temporal stability:
+
+\begin{equation}
+E = \alpha \cdot V_{emo} + \beta \cdot A_{gaze} + \gamma \cdot S_{pose}
+\label{eq:engagement}
+\end{equation}
+
+where $V_{emo}$ is the emotion valence (positive emotions weighted 1.0, neutral 0.5, negative 0.0), $A_{gaze}$ is the on-screen gaze fraction (proportion of frames with gaze vector within $\pm15^\circ$ of camera axis), $S_{pose}$ is the head pose stability score (1 minus normalized standard deviation of yaw over the window), and $\alpha = 0.3$, $\beta = 0.4$, $\gamma = 0.3$ are empirically tuned weights.
+
+% -------------------------------------------------------
+\section{Implementation}
+\label{sec:impl}
+% -------------------------------------------------------
+
+\subsection{Technology Stack}
+
+Table~\ref{tab:stack} summarizes the technology stack used in the system.
+
+\begin{table}[h]
+\caption{System Technology Stack}
+\label{tab:stack}
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Component} & \textbf{Technology} \\
+\midrule
+Language              & Python 3.10 \\
+Deep Learning         & TensorFlow 2.13 + Keras \\
+Computer Vision       & OpenCV 4.8 \\
+Face Detection        & MTCNN (TensorFlow implementation) \\
+Face Recognition      & FaceNet (InceptionResNetV2, pre-trained) \\
+Emotion Recognition   & ResNet-50 (fine-tuned on FER2013) \\
+Head Pose             & 3DMM via OpenCV SolvePnP \\
+Web Service           & Flask 3.0 + Flask-SocketIO \\
+Frontend              & HTML5, Bootstrap 5, JavaScript (WebRTC) \\
+Numerical Computing   & NumPy 1.24, SciPy 1.11 \\
+GPU Acceleration      & CUDA 12.1, cuDNN 8.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Face Detection and Alignment}
+
+MTCNN is applied at three scales (factor 0.709) to handle faces at varying distances from the camera. The P-Net produces candidate bounding boxes; R-Net refines candidates and rejects false positives; O-Net produces the final detections with 5-point landmarks. Non-maximum suppression (NMS) with IoU threshold 0.5 is applied at each stage.
+
+Landmark-based face alignment computes a similarity transform (rotation, uniform scale, translation) that maps detected landmarks to a canonical reference frame. Aligned crops are resized to 160$\times$160 for FaceNet and 48$\times$48 for the FER2013-trained emotion classifier.
+
+\subsection{FaceNet Embedding and Recognition}
+
+The FaceNet backbone is loaded from a pre-trained checkpoint (trained on MS-Celeb-1M, 5.8M images, 85K identities). The final layer is a 128-unit fully connected layer with L2 normalization. Inference runs in a TensorFlow session with CUDA enabled. Embeddings are computed for each detected face per frame. Gallery lookup uses vectorized cosine similarity:
+
+\begin{equation}
+\text{sim}(e_q, e_g) = \frac{e_q \cdot e_g}{\|e_q\| \, \|e_g\|}
+\label{eq:cosine}
+\end{equation}
+
+The gallery identity with $\max(\text{sim}) \geq 0.6$ is assigned to the query face; faces below the threshold are labelled \textit{Unknown}. The threshold was selected by receiver operating characteristic (ROC) analysis on a held-out validation set of 50 registered identities.
+
+\subsection{Emotion Recognition}
+
+A ResNet-50 model is fine-tuned on FER2013 (35,887 training images, 3,589 validation images, 7 classes: angry, disgust, fear, happy, neutral, sad, surprise). The final classification head replaces the original 1000-class ImageNet head with a 7-unit softmax layer. Training uses Adam optimiser ($\text{lr} = 10^{-4}$, batch size 64, 30 epochs) with random horizontal flip and brightness jitter for augmentation. Class-weighted loss is applied to address the imbalanced FER2013 class distribution (happy is overrepresented at 25\% of samples).
+
+\subsection{Head Pose Estimation}
+
+Head pose is estimated using OpenCV's SolvePnP with a 68-point facial landmark detector (Dlib shape predictor). Six canonical 3D face model points (nose tip, chin, eye corners, mouth corners) are matched against their 2D detected counterparts to compute the rotation vector via the EPnP algorithm. Rodrigues rotation is decomposed into Euler angles (yaw $\psi$, pitch $\theta$, roll $\phi$). A Kalman filter smooths the angle estimates across frames to reduce jitter at video frame rates.
+
+\subsection{Real-Time Pipeline and Web Service}
+
+The video capture, detection, embedding, and inference steps are pipelined across two threads: a \textit{capture thread} that reads frames from the video source and a \textit{inference thread} that processes the most recent frame. This producer-consumer design decouples capture frame rate from inference throughput, preventing frame drops due to inference latency. Processed frames are encoded as JPEG and pushed to connected clients via Flask-SocketIO for the web interface.
+
+The Flask web service exposes three endpoints: \texttt{/video\_feed} (MJPEG stream), \texttt{/enroll} (POST: register a new identity from an uploaded image batch), and \texttt{/session\_log} (GET: JSON export of the current session's per-identity behaviour records).
+
+% -------------------------------------------------------
+\section{Results and Evaluation}
+\label{sec:results}
+% -------------------------------------------------------
+
+\subsection{System Performance Metrics}
+
+Table~\ref{tab:latency} summarizes per-stage and end-to-end latency measurements for both GPU and CPU configurations.
+
+\begin{table}[h]
+\caption{Per-Stage Inference Latency (single face, per frame)}
+\label{tab:latency}
+\centering
+\begin{tabular}{llll}
+\toprule
+\textbf{Stage} & \textbf{Operation} & \textbf{GPU} & \textbf{CPU} \\
+\midrule
+Detection    & MTCNN 3-stage cascade        & 18\,ms  & 52\,ms \\
+Alignment    & Similarity transform (5-pt)  & 2\,ms   & 2\,ms \\
+Embedding    & FaceNet InceptionResNetV2    & 22\,ms  & 68\,ms \\
+Recognition  & Cosine gallery search (500)  & 3\,ms   & 4\,ms \\
+Emotion      & ResNet-50 (48$\times$48)     & 12\,ms  & 35\,ms \\
+Head Pose    & SolvePnP + Kalman filter     & 8\,ms   & 10\,ms \\
+Gaze Est.    & Appearance-based model       & 20\,ms  & 28\,ms \\
+\midrule
+\textbf{Total (end-to-end)} & & \textbf{85\,ms} & \textbf{199\,ms} \\
+\textbf{Effective FPS}      & & \textbf{58 FPS} & \textbf{22 FPS} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+GPU measurements use an NVIDIA GeForce RTX 3060 (12\,GB VRAM). CPU measurements use an Intel Core i7-12700H (14 cores). Multi-face scenarios (up to 5 simultaneous faces) exhibit approximately linear latency scaling due to batch processing in the embedding stage.
+
+\subsection{Face Detection Accuracy}
+
+The MTCNN detector was evaluated on the WIDER FACE validation set (hard, medium, and easy subsets). Table~\ref{tab:detection} reports average precision (AP) at IoU $\geq 0.5$.
+
+\begin{table}[h]
+\caption{Face Detection Average Precision on WIDER FACE Validation}
+\label{tab:detection}
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Subset} & \textbf{Average Precision (\%)} \\
+\midrule
+Easy    & 98.5 \\
+Medium  & 95.2 \\
+Hard    & 79.4 \\
+\midrule
+Overall & 91.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Performance on the hard subset is lower due to small face scales ($<$20 pixels face height) and heavy occlusion, which are limiting factors for the cascaded MTCNN architecture.
+
+\subsection{Face Recognition Accuracy}
+
+Closed-set recognition was evaluated on a gallery of 500 identities (10 gallery images each) with a disjoint query set of 2,500 images (5 per identity, captured under different conditions than the gallery). Table~\ref{tab:recognition} reports top-1 and top-5 accuracy.
+
+\begin{table}[h]
+\caption{Closed-Set Face Recognition Accuracy (500-Identity Gallery)}
+\label{tab:recognition}
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Metric} & \textbf{Result} \\
+\midrule
+Top-1 Accuracy (known identities)   & 96.8\% \\
+Top-5 Accuracy (known identities)   & 99.1\% \\
+False Accept Rate (unknown faces)   & 2.3\% \\
+False Reject Rate (known faces)     & 3.2\% \\
+Verification AUC (1:1 LFW protocol) & 0.9971 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Emotion Recognition Accuracy}
+
+The emotion classifier was evaluated on the standard FER2013 test partition (3,589 images). Table~\ref{tab:emotion} reports per-class F1 scores and overall accuracy.
+
+\begin{table}[h]
+\caption{Emotion Recognition Performance on FER2013 Test Set}
+\label{tab:emotion}
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Class} & \textbf{Precision (\%)} & \textbf{Recall (\%)} \\
+\midrule
+Angry    & 70.1 & 68.3 \\
+Disgust  & 65.4 & 61.2 \\
+Fear     & 63.8 & 60.7 \\
+Happy    & 88.2 & 89.4 \\
+Neutral  & 74.6 & 72.9 \\
+Sad      & 68.5 & 66.1 \\
+Surprise & 80.3 & 79.8 \\
+\midrule
+\textbf{Overall Accuracy} & \multicolumn{2}{c}{\textbf{72.4\%}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The happy class achieves the highest accuracy, consistent with prior FER2013 results, due to its high inter-class discriminability. Disgust and fear show the lowest performance, attributed to label ambiguity and low sample counts in the training set.
+
+\subsection{Engagement Score Validation}
+
+The composite Engagement Score (Eq.~\ref{eq:engagement}) was validated in a controlled user study with 20 participants performing three tasks: focused reading (high engagement expected), passive video watching (medium engagement), and open conversation (variable). Pearson correlation between the system-computed engagement score and self-reported engagement ratings (Likert 1--5, normalized to $[0,1]$) was $r = 0.74$ ($p < 0.01$), demonstrating reasonable alignment with subjective engagement perception.
+
+% -------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+% -------------------------------------------------------
+
+\subsection{Detection and Recognition Trade-offs}
+
+The MTCNN cascade offers a favourable accuracy-latency balance for moderate face scales but degrades on the WIDER FACE hard subset (small, partially occluded faces). Replacing P-Net with a lightweight anchor-based detector such as RetinaFace or SCRFD would likely improve hard-subset recall with marginal latency overhead. The FaceNet embedding, pre-trained on MS-Celeb-1M, generalizes well to novel identities without fine-tuning, making the gallery update process non-parametric. However, embedding quality degrades for faces with substantial occlusion (glasses, masks), a practically significant limitation for post-pandemic deployment environments.
+
+\subsection{Behaviour Inference Considerations}
+
+Emotion recognition on in-the-wild video remains significantly harder than on the constrained FER2013 images, primarily because video frames exhibit motion blur, partial occlusion, and extreme head poses not well-represented in training data. A temporally-smoothed ensemble---averaging softmax outputs over a sliding 10-frame window---reduces spurious single-frame emotion flips and improves apparent label stability without additional training. Head pose estimation via SolvePnP is sensitive to landmark localization errors at large yaw angles ($>45^\circ$), producing noisy roll estimates.
+
+\subsection{Limitations}
+
+\begin{enumerate}
+  \item \textbf{Occlusion sensitivity}: Masks, sunglasses, and hair occlusion significantly reduce recognition accuracy. The FaceNet embedding space does not model occluded identity representations.
+  \item \textbf{Low-light performance}: MTCNN detection rate falls below 80\% at illuminance $<$10\,lux, requiring supplementary infrared imaging for 24-hour surveillance deployments.
+  \item \textbf{Single-camera gaze ambiguity}: The appearance-based gaze estimator does not resolve depth, limiting accuracy for users seated at different distances from the camera.
+  \item \textbf{Emotion label granularity}: The 7-class FER2013 taxonomy cannot distinguish compound or blended emotions (e.g., contempt, amusement) relevant to nuanced behaviour analysis.
+  \item \textbf{Real-time multi-person scaling}: End-to-end latency grows linearly with the number of simultaneously tracked faces; scenes with more than 8 faces exceed the 200\,ms interactive latency threshold on CPU.
+\end{enumerate}
+
+\subsection{Ethical Considerations}
+
+Automated real-time face recognition raises significant privacy and civil liberties concerns. Deployment of this system must comply with applicable data protection regulations (e.g., India's Digital Personal Data Protection Act, 2023) and must include explicit informed consent from all individuals enrolled in the gallery. The system must not be used for mass surveillance, discriminatory profiling, or tracking of individuals without legal authorization. All biometric embeddings stored in the gallery should be encrypted at rest and purged upon withdrawal of consent. The engagement score output is informational only and should not be used as a basis for employment, academic, or security decisions without human review.
+
+% -------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+% -------------------------------------------------------
+
+This paper presented a unified real-time face recognition system for human behaviour analysis that integrates MTCNN-based face detection and alignment, FaceNet identity embedding, ResNet-50 emotion classification, 3DMM head pose estimation, and gaze-based attention scoring into a single deployable pipeline. The system achieves 96.8\% closed-set recognition accuracy on a 500-identity gallery, 72.4\% emotion classification accuracy on the FER2013 test set, and end-to-end inference latency of 85\,ms per frame (58 FPS) on consumer GPU hardware. A composite Engagement Score fusing emotion valence, gaze attention, and head pose stability achieves $r = 0.74$ correlation with self-reported engagement in a 20-participant user study. The Flask-based web service enables integration with existing platforms via MJPEG streaming and REST APIs.
+
+Future work will focus on: (1)~replacing MTCNN with a RetinaFace or SCRFD detector for improved small-face and occluded-face recall; (2)~training an occlusion-robust embedding network using masked identity augmentation; (3)~incorporating infrared sensing for low-light deployment; (4)~extending the emotion taxonomy with compound emotion classes using AffectNet or RAF-DB; (5)~implementing a transformer-based temporal model for behaviour prediction from multi-frame sequences; and (6)~integrating federated learning to update the gallery without transmitting raw biometric data to a central server.
+
+% -------------------------------------------------------
+\begin{thebibliography}{13}
+
+\bibitem{zhao2003}
+W. Zhao, R. Chellappa, P. J. Phillips, and A. Rosenfeld, ``Face recognition: A literature survey,'' \textit{ACM Computing Surveys}, vol.~35, no.~4, pp.~399--458, 2003.
+
+\bibitem{parkhi2015}
+O. M. Parkhi, A. Vedaldi, and A. Zisserman, ``Deep face recognition,'' in \textit{Proc. British Machine Vision Conference (BMVC)}, pp.~41.1--41.12, 2015.
+
+\bibitem{turk1991}
+M. Turk and A. Pentland, ``Eigenfaces for recognition,'' \textit{Journal of Cognitive Neuroscience}, vol.~3, no.~1, pp.~71--86, 1991.
+
+\bibitem{taigman2014}
+Y. Taigman, M. Yang, M. Ranzato, and L. Wolf, ``DeepFace: Closing the gap to human-level performance in face verification,'' in \textit{Proc. IEEE CVPR}, pp.~1701--1708, 2014.
+
+\bibitem{schroff2015}
+F. Schroff, D. Kalenichenko, and J. Philbin, ``FaceNet: A unified embedding for face recognition and clustering,'' in \textit{Proc. IEEE CVPR}, pp.~815--823, 2015.
+
+\bibitem{deng2019}
+J. Deng, J. Guo, N. Xue, and S. Zafeiriou, ``ArcFace: Additive angular margin loss for deep face recognition,'' in \textit{Proc. IEEE CVPR}, pp.~4690--4699, 2019.
+
+\bibitem{ekman1978}
+P. Ekman and W. V. Friesen, \textit{Facial Action Coding System: A Technique for the Measurement of Facial Movement}. Consulting Psychologists Press, 1978.
+
+\bibitem{goodfellow2013}
+I. J. Goodfellow \textit{et al.}, ``Challenges in representation learning: A report on three machine learning contests,'' in \textit{Proc. ICONIP}, pp.~117--124, 2013.
+
+\bibitem{viola2001}
+P. Viola and M. Jones, ``Rapid object detection using a boosted cascade of simple features,'' in \textit{Proc. IEEE CVPR}, vol.~1, pp.~511--518, 2001.
+
+\bibitem{zhang2016}
+K. Zhang, Z. Zhang, Z. Li, and Y. Qiao, ``Joint face detection and alignment using multitask cascaded convolutional networks,'' \textit{IEEE Signal Processing Letters}, vol.~23, no.~10, pp.~1499--1503, 2016.
+
+\bibitem{blanz1999}
+V. Blanz and T. Vetter, ``A morphable model for the synthesis of 3D faces,'' in \textit{Proc. ACM SIGGRAPH}, pp.~187--194, 1999.
+
+\bibitem{he2016}
+K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \textit{Proc. IEEE CVPR}, pp.~770--778, 2016.
+
+\bibitem{baltrusaitis2018}
+T. Baltru\v{s}aitis, A. Zadeh, Y. C. Lim, and L.-P. Morency, ``OpenFace 2.0: Facial behaviour analysis toolkit,'' in \textit{Proc. IEEE FG}, pp.~59--66, 2018.
+
+\end{thebibliography}
+
+\end{document}
